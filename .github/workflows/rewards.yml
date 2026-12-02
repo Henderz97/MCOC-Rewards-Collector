@@ -3,6 +3,8 @@ on:
   schedule:
     - cron: '0 8 * * *'
       timezone: 'Asia/Jerusalem'
+    - cron: '17 14 * * *'
+      timezone: 'Asia/Jerusalem'
   workflow_dispatch:
 permissions:
   contents: read
@@ -10,7 +12,29 @@ concurrency:
   group: mcoc-rewards
   cancel-in-progress: false
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    outputs:
+      collected: ${{ steps.history.outputs.collected }}
+    steps:
+      - name: Check for a successful run before the backup
+        id: history
+        if: github.event.schedule == '17 14 * * *'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TZ: Asia/Jerusalem
+        run: |
+          since=$(date -d "$(date +%F) 00:00" +%s)
+          start=$(date -u -d "@$since" +%FT%TZ)
+          count=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/rewards.yml/runs" \
+            -f branch="$GITHUB_REF_NAME" -f event=schedule -f status=success -f created=">=$start" \
+            --jq '.total_count') || count=0
+          if [[ "$count" -gt 0 ]]; then echo "collected=true" >> "$GITHUB_OUTPUT"; fi
   build:
+    needs: check
+    if: always() && !cancelled() && needs.check.outputs.collected != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
